@@ -90,6 +90,25 @@
     return m ? parseFloat(m[1]) : null
   }
 
+  /* the offer's price from its page data when the specs carry none (阶梯价 / 价格区间). For 阶梯价 the tier
+   * of the smallest quantity (what one piece costs — the safe 货源价), else the first price in the data */
+  function priceFromScripts(text) {
+    const t = String(text || '')
+    for (const key of ['currentPrices', 'priceRanges', 'priceRangeList', 'priceList', 'ladderPrices']) {
+      const arr = arrayAfter(t, key)
+      if (!Array.isArray(arr)) continue
+      const tiers = arr.filter((x) => x && typeof x === 'object')
+        .map((x) => ({ q: Number(x.beginAmount ?? x.startQuantity ?? x.begin ?? x.minQuantity ?? 0), p: parseFloat(x.price ?? x.value) }))
+        .filter((x) => x.p > 0)
+      if (tiers.length) return tiers.sort((a, b) => a.q - b.q)[0].p
+    }
+    const m = t.match(/"(?:price|discountPrice|beginPrice|showPrice|consignPrice|retailPrice)"\s*:\s*"?(\d+(?:\.\d+)?)/)
+    if (m && parseFloat(m[1]) > 0) return parseFloat(m[1])
+    const range = t.match(/"(?:priceRange|priceDisplay)"\s*:\s*"[^"]*?(\d+(?:\.\d+)?)/)
+    return range ? parseFloat(range[1]) : null
+  }
+  const goodPrice = (v) => (typeof v === 'number' && isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : null)
+
   // "已售40+件" / "销量:80+" / "全网销量200+件" / "已售1.2万" -> number
   function salesFromText(text) {
     const m = String(text || '').match(/(?:已售|销量|成交)\s*[:：]?\s*([\d.]+)\s*(万)?/)
@@ -287,7 +306,7 @@
     return m ? m[0].replace(/^\/\//, 'https://') : ''
   }
 
-  const api = { offersFromJson, offerVideo, offerImages, skuProps, offerSkus, descUrl, imagesFromHtml, fullImage, arrayAfter, countNum, offerIdFromUrl, toNum, jsonAfter, stringAfter, skusFromScripts, freightFromText, freightFromScripts, priceFromText,
+  const api = { priceFromScripts, goodPrice, offersFromJson, offerVideo, offerImages, skuProps, offerSkus, descUrl, imagesFromHtml, fullImage, arrayAfter, countNum, offerIdFromUrl, toNum, jsonAfter, stringAfter, skusFromScripts, freightFromText, freightFromScripts, priceFromText,
     salesFromText, matchSpecs, similarity, pickBest, unescapeHtml }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else root.HY1688 = api

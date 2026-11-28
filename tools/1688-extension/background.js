@@ -47,6 +47,10 @@ async function api(method, path, body, retried) {
   if (res.status === 401) throw new Error(path === '/api/auth/login' ? ((data && data.detail) || '账号或密码错误') : '登录已过期，请在插件弹窗里重新登录')
   if (!res.ok) {
     const d = data && data.detail
+    if (Array.isArray(d)) {  // a field the website did not accept: say which, not the raw list
+      const f = d[0] || {}, at = (f.loc || []).filter((x) => x !== 'body').join('.')
+      throw new Error(`数据不完整：${at || '某个字段'} ${/number/.test(f.msg || '') ? '不是有效的数字（可能没读到价格）' : (f.msg || '')}${d.length > 1 ? `（共 ${d.length} 处）` : ''}`)
+    }
     throw new Error(typeof d === 'string' ? d : (d ? JSON.stringify(d) : `请求失败（${res.status}）`))
   }
   return data

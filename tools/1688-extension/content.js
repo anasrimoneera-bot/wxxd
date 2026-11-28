@@ -268,7 +268,7 @@
     const skus = P.skusFromScripts(scripts, price)
     const moqM = text.match(/(\d+)\s*(?:件|个|套|双|条)\s*起批/)
     return { offer_id, title: P.unescapeHtml(title).slice(0, 250), image_url: bigImg(image), supplier: P.unescapeHtml(supplier),
-      price: price || (skus.length ? Math.min(...skus.map((s) => s.price || Infinity)) : null), skus,
+      price: price || P.goodPrice(Math.min(...skus.map((s) => s.price || Infinity))) || P.goodPrice(P.priceFromScripts(scripts)), skus,
       freight: P.freightFromText(text) ?? P.freightFromScripts(scripts), moq: moqM ? Number(moqM[1]) : null, detail_url: location.href.split('#')[0] }
   }
 
@@ -353,8 +353,9 @@
   async function renderOfferPublish(o) {
     const box = body()
     const scripts = [...document.scripts].map((x) => x.textContent).join('\n')
-    const skus = P.offerSkus(scripts, o.price)
-    const list = skus.length ? skus : [{ name: '默认', sku_id: 'default', price: o.price, stock: null, attrs: [], image: '' }]
+    const base = P.goodPrice(o.price) ?? P.goodPrice(P.priceFromScripts(scripts))
+    const skus = P.offerSkus(scripts, base).map((k) => ({ ...k, price: P.goodPrice(k.price) ?? base }))
+    const list = skus.length ? skus : [{ name: '默认', sku_id: 'default', price: base, stock: null, attrs: [], image: '' }]
     const images = P.offerImages(scripts)
     if (!images.length && o.image_url) images.push(o.image_url)
     const pageVideo = [...document.querySelectorAll('video')].map((v) => v.currentSrc || v.src || (v.querySelector('source') || {}).src || '')
@@ -391,7 +392,7 @@
       <div id="hy-msg" style="margin-top:6px"></div>`
     const q = (sel) => box.querySelector(sel)
     const freight = () => Math.max(0, parseFloat(q('#hy-o-freight').value) || 0)
-    const picked = () => [...box.querySelectorAll('.hy-o-pick')].map((c, i) => c.checked ? list[i] : null).filter(Boolean)
+    const picked = () => [...box.querySelectorAll('.hy-o-pick')].map((c, i) => c.checked ? list[i] : null).filter((k) => k && k.price)
     const storesPicked = () => [...box.querySelectorAll('.hy-o-store')].filter((c) => c.checked).map((c) => Number(c.value))
     const draw = () => {
       box.querySelectorAll('tr[data-i]').forEach((tr) => {
@@ -1510,15 +1511,19 @@
       for (let i = 0; i < 16; i++) {  // the page data can come a little after the page
         scripts = [...document.scripts].map((x) => x.textContent).join('\n')
         o = readOffer()
-        list = P.offerSkus(scripts, o.price)
+        list = P.offerSkus(scripts, null)  // no fallback here: the base price below (not a 运费 in the text)
         images = P.offerImages(scripts)
         if (o.offer_id && (list.length || o.price) && (images.length || o.image_url)) break
         await sleep(500)
       }
       if (/登录|验证|滑块/.test(document.title) && !list.length) throw new Error('1688 要求登录或验证，请先在浏览器里登录 1688')
-      if (!list.length && o.price) list = [{ name: '默认', sku_id: 'default', price: o.price, stock: null, attrs: [], image: '' }]
-      const picked = list.filter((k) => k.price && k.stock !== 0).slice(0, 300)
-      if (!picked.length) throw new Error('没有读到有库存的规格和价格')
+      // a spec without its own price (阶梯价 / 价格区间): the offer's price from the page or its data
+      const base = P.goodPrice(P.priceFromScripts(scripts)) ?? P.goodPrice(o.price)  // the page text may hold 运费¥3 first
+      list = list.map((k) => ({ ...k, price: P.goodPrice(k.price) ?? base }))
+      if (!list.length && base) list = [{ name: '默认', sku_id: 'default', price: base, stock: null, attrs: [], image: '' }]
+      const withStock = list.filter((k) => k.stock !== 0)
+      const picked = withStock.filter((k) => k.price).slice(0, 300)
+      if (!picked.length) throw new Error(withStock.length ? '没有读到价格（页面上没找到这个商品的批发价）' : '所有规格都没有库存')
       if (!images.length && o.image_url) images.push(o.image_url)
       const pageVideo = [...document.querySelectorAll('video')].map((v) => v.currentSrc || v.src || '').find((u) => /^https?:\/\/.+\.(mp4|mov)/i.test(u))
       const detailImgs = await offerDetailImages(scripts)
